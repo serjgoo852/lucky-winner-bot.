@@ -19,6 +19,7 @@ import com.vpnfinder.app.servers.VerifiedServer
 import com.vpnfinder.app.servers.XrayServerDiscovery
 import com.vpnfinder.app.xray.XrayConfigBuilder
 import com.vpnfinder.app.xray.XrayVpnService
+import com.vpnfinder.app.xray.XrayOutboundProbe
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -150,6 +151,10 @@ class MainActivity : Activity() {
         status.text = "Подготавливаю соединение…"
         scope.launch {
             try {
+                val probe = withContext(Dispatchers.IO) { XrayOutboundProbe().test(node) }
+                require(probe.error == null && probe.delayMs >= 0L) {
+                    "Сервер перестал отвечать на проверку Xray. Обновите список."
+                }
                 val ip = withContext(Dispatchers.IO) { resolvePublicIpv4(node.host) }
                 val config = XrayConfigBuilder.buildTunConfig(node, ip)
                 pendingConfig = config
