@@ -46,8 +46,14 @@ class XrayServerDiscovery(
     ): DiscoveryResult {
         onProgress(0, 0, "Загружаю подписки и проверяю TCP-доступность…")
         val tcp = serverManager.refreshCandidates()
-        val candidates = tcp.candidates
-            .sortedWith(compareBy<ServerNode> { protocolPriority(it) }.thenBy { it.tcpPingMs })
+        val priorityBuckets = tcp.candidates.groupBy { protocolPriority(it) }.toSortedMap()
+        val perProtocolSample = (maxXrayCandidates / priorityBuckets.size.coerceAtLeast(1)).coerceAtLeast(5)
+        val balancedCandidates = priorityBuckets.values.flatMap { bucket ->
+            bucket.sortedBy { it.tcpPingMs }.take(perProtocolSample)
+        }
+        val candidates = (balancedCandidates + tcp.candidates
+            .sortedWith(compareBy<ServerNode> { protocolPriority(it) }.thenBy { it.tcpPingMs }))
+            .distinctBy { it.id }
             .take(maxXrayCandidates)
         onProgress(0, candidates.size, "TCP проверено: ${tcp.testedTcpCount}; живых адресов: ${tcp.candidates.size}. Проверяю Xray…")
         val semaphore = Semaphore(maxConcurrentXrayTests)
