@@ -78,6 +78,7 @@ class MainActivity : Activity() {
                 connected = false
                 connectButton.text = "Подключить"
             }
+            updateActionButtons()
         }
     }
 
@@ -244,17 +245,7 @@ class MainActivity : Activity() {
         val filtered = if (chosenCountry == "Все страны") verifiedServers else
             verifiedServers.filter { (it.node.countryName ?: it.node.countryCode ?: "Неизвестно") == chosenCountry }
 
-        filtered.groupBy { it.node.countryName ?: it.node.countryCode ?: "Неизвестно" }
-            .toSortedMap().forEach { (country, rows) ->
-                val heading = TextView(this).apply {
-                    text = country
-                    textSize = 15f
-                    setTextColor(0xFF24364B.toInt())
-                    setPadding(8, 14, 8, 4)
-                }
-                serversBox.addView(heading, matchWrap())
-                rows.sortedBy { it.realDelayMs }.forEach { addServerRow(it) }
-            }
+        filtered.sortedBy { it.realDelayMs }.forEach(::addServerRow)
     }
 
     private fun addServerRow(server: VerifiedServer) {
