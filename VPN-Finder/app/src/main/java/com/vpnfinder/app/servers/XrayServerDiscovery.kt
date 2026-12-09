@@ -88,7 +88,8 @@ class XrayServerDiscovery(
             }.awaitAll()
         }
 
-        val verified = results.filterNotNull()
+        val passedXray = results.filterNotNull()
+        val verified = passedXray
             .sortedWith(compareBy<VerifiedServer> { it.realDelayMs }.thenByDescending { it.stabilityPercent })
             .take(maxResults)
 
@@ -98,7 +99,7 @@ class XrayServerDiscovery(
             tcpTested = tcp.testedTcpCount,
             tcpSkippedByLimit = tcp.skippedByLimit,
             rejectedByTcp = tcp.rejectedCount,
-            rejectedByXray = candidates.size - verified.size,
+            rejectedByXray = candidates.size - passedXray.size,
             sourceStats = tcp.sources
         )
     }
