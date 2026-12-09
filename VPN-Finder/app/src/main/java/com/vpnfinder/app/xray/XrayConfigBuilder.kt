@@ -154,8 +154,8 @@ object XrayConfigBuilder {
                 q["pbk"]?.takeIf { it.isNotBlank() }?.let { reality.put("publicKey", it) }
                 q["sid"]?.takeIf { it.isNotBlank() }?.let { reality.put("shortId", it) }
                 q["spx"]?.takeIf { it.isNotBlank() }?.let { reality.put("spiderX", it) }
-                require(reality.has("publicKey") && reality.has("serverName")) {
-                    "В REALITY отсутствует public key или SNI"
+                require(reality.has("publicKey")) {
+                    "В REALITY отсутствует public key"
                 }
                 stream.put("realitySettings", reality)
             }
