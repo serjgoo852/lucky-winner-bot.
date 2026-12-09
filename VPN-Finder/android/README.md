@@ -1,5 +1,11 @@
-# Android
+# Android-приложение
 
-Здесь будет Android-клиент VPN Finder.
+Исходный Android Gradle-проект находится в каталоге `../app`.
 
-Пока не добавлены исходники и настройки сборки. Сначала необходимо подтвердить совместимый формат проекта для имеющегося Android-сборщика.
+- Язык: Kotlin
+- minSdk: 26
+- compileSdk: 35
+- Java: 17
+- VPN: официальная WireGuard Tunnel Library
+
+Сборка выполняется из корня `VPN-Finder` командой `gradle assembleDebug`.
