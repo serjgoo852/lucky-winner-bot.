@@ -39,8 +39,11 @@ class XrayVpnService : VpnService() {
                 .setSession("VPN Finder")
                 .setMtu(1500)
                 .addAddress("10.77.0.2", 30)
+                .addAddress("fd00:77::2", 126)
                 .addDnsServer("1.1.1.1")
+                .addDnsServer("2606:4700:4700::1111")
                 .addRoute("0.0.0.0", 0)
+                .addRoute("::", 0)
             if (Build.VERSION.SDK_INT >= 33) {
                 builder.excludeRoute(IpPrefix("$endpointIp/32"))
             } else {
