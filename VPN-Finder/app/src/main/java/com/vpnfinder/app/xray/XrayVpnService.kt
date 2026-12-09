@@ -48,6 +48,9 @@ class XrayVpnService : VpnService() {
 
     private fun startTunnel(config: String, endpointIp: String, bypassApps: List<String>) {
         try {
+            monitorRunning = false
+            handler.removeCallbacks(statsTicker)
+            handler.removeCallbacks(healthTicker)
             stopCoreOnly()
             runCatching { tun?.close() }
             tun = null
