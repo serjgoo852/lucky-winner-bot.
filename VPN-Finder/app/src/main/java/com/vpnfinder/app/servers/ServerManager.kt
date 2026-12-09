@@ -259,11 +259,14 @@ class ServerManager(
         }
 
     private fun countryFromTag(tag: String): String? {
-        FLAG_REGEX.find(tag)?.value?.codePoints()?.toArray()?.let { points ->
-            if (points.size == 2) {
+        val points = tag.codePoints().toArray()
+        for (index in 0 until points.size - 1) {
+            val first = points[index]
+            val second = points[index + 1]
+            if (first in 0x1F1E6..0x1F1FF && second in 0x1F1E6..0x1F1FF) {
                 val code = buildString {
-                    appendCodePoint(points[0] - 0x1F1E6 + 'A'.code)
-                    appendCodePoint(points[1] - 0x1F1E6 + 'A'.code)
+                    append((first - 0x1F1E6 + 'A'.code).toChar())
+                    append((second - 0x1F1E6 + 'A'.code).toChar())
                 }
                 if (code in COUNTRY_NAMES) return code
             }
@@ -310,18 +313,18 @@ class ServerManager(
         return true
     }
 
-    private fun countryName(code: String) = COUNTRY_NAMES[code] ?: code
+    private fun countryName(code: String) = COUNTRY_NAMES[if (code == "UK") "GB" else code] ?: code
 
     private fun countryFlag(code: String): String {
-        if (code.length != 2) return "🌐"
-        val first = 0x1F1E6 + (code[0].uppercaseChar() - 'A')
-        val second = 0x1F1E6 + (code[1].uppercaseChar() - 'A')
+        val normalized = if (code == "UK") "GB" else code
+        if (normalized.length != 2) return "🌐"
+        val first = 0x1F1E6 + (normalized[0].uppercaseChar() - 'A')
+        val second = 0x1F1E6 + (normalized[1].uppercaseChar() - 'A')
         return String(Character.toChars(first)) + String(Character.toChars(second))
     }
 
     companion object {
         private const val MAX_SUBSCRIPTION_BYTES = 4 * 1024 * 1024
-        private val FLAG_REGEX = Regex("[\\uD83C][\\uDDE6-\\uDDFF]{2}")
         private val COUNTRY_NAMES = mapOf(
             "FR" to "Франция", "DE" to "Германия", "US" to "США", "GB" to "Великобритания",
             "UK" to "Великобритания", "NL" to "Нидерланды", "CA" to "Канада", "JP" to "Япония",
