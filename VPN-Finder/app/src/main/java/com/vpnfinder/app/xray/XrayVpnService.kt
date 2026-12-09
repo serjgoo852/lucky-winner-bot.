@@ -5,7 +5,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
-import android.net.IpPrefix
 import android.net.TrafficStats
 import android.net.VpnService
 import android.os.Build
@@ -31,7 +30,7 @@ class XrayVpnService : VpnService() {
     private var startedAt = 0L
     private var lastRx = TrafficStats.UNSUPPORTED.toLong()
     private var lastTx = TrafficStats.UNSUPPORTED.toLong()
-    private var monitorRunning = false
+    @Volatile private var monitorRunning = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -41,7 +40,10 @@ class XrayVpnService : VpnService() {
                 val endpoint = intent.getStringExtra(EXTRA_ENDPOINT_IP) ?: return START_NOT_STICKY
                 activeCountry = intent.getStringExtra(EXTRA_COUNTRY) ?: "VPN"
                 val bypassApps = intent.getStringArrayListExtra(EXTRA_BYPASS_APPS).orEmpty()
-                startForeground(NOTIFICATION_ID, notification("Подключение · $activeCountry", includeDisconnect = false))
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification("Подключение · $activeCountry", includeDisconnect = false)
+                )
                 worker.execute { startTunnel(config, endpoint, bypassApps) }
             }
         }
@@ -56,8 +58,9 @@ class XrayVpnService : VpnService() {
             stopCoreOnly()
             runCatching { tun?.close() }
             tun = null
+
             val builder = Builder()
-                .setSession("VPN Finder · $activeCountry")
+                .setSession("SERGEX VPN · $activeCountry")
                 .setMtu(1500)
                 .addAddress("10.77.0.2", 30)
                 .addAddress("fd00:77::2", 126)
@@ -66,14 +69,17 @@ class XrayVpnService : VpnService() {
                 .addRoute("0.0.0.0", 0)
                 .addRoute("::", 0)
 
-            if (Build.VERSION.SDK_INT >= 33) {
-                builder.excludeRoute(IpPrefix(InetAddress.getByName(endpointIp), 32))
-            } else {
-                error("Для безопасного исключения VPN-сервера нужен Android 13 или новее")
-            }
-            bypassApps.forEach { packageName ->
-                runCatching { builder.addDisallowedApplication(packageName) }
-            }
+            // Keep SERGEX itself outside its own VPN. Android routes all other
+            // applications through the TUN interface, preventing a proxy loop.
+            builder.addDisallowedApplication(packageName)
+
+            // Preserve the user's explicit per-app bypass selections.
+            bypassApps
+                .filter { it != packageName }
+                .forEach { app ->
+                    runCatching { builder.addDisallowedApplication(app) }
+                }
+
             tun = builder.establish() ?: error("Android не разрешил создать VPN-интерфейс")
 
             Seq.setContext(applicationContext)
@@ -87,6 +93,7 @@ class XrayVpnService : VpnService() {
             activeConfig = config
             core!!.startLoop(config, tun!!.fd)
             verifyAndroidTunnel()
+
             startedAt = System.currentTimeMillis()
             lastRx = TrafficStats.getUidRxBytes(Process.myUid())
             lastTx = TrafficStats.getUidTxBytes(Process.myUid())
@@ -95,7 +102,7 @@ class XrayVpnService : VpnService() {
             updateNotification("Подключено · $activeCountry", includeDisconnect = true)
             handler.post(statsTicker)
             handler.postDelayed(healthTicker, HEALTH_CHECK_INTERVAL_MS)
-        } catch (e: Exception) {
+        } catch (error: Exception) {
             monitorRunning = false
             handler.removeCallbacks(statsTicker)
             handler.removeCallbacks(healthTicker)
@@ -103,17 +110,12 @@ class XrayVpnService : VpnService() {
             runCatching { tun?.close() }
             tun = null
             activeConfig = null
-            sendState("Ошибка подключения: ${e.message ?: "не удалось запустить Xray"}")
+            sendState("Ошибка подключения: ${error.message ?: "не удалось запустить Xray"}")
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
     }
 
-    /**
-     * Confirms that Xray can reach the public 204 endpoint before declaring
-     * the tunnel ready. The separate post-start monitor repeats this Xray
-     * outbound check; it is not represented as a packet-level Android test.
-     */
     private fun verifyAndroidTunnel() {
         val delay = Libv2ray.measureOutboundDelay(
             requireNotNull(activeConfig),
@@ -134,7 +136,10 @@ class XrayVpnService : VpnService() {
             val seconds = ((System.currentTimeMillis() - startedAt) / 1000L).coerceAtLeast(0)
             val state = "Подключено · $activeCountry · ${formatDuration(seconds)} · ↓ ${"%.1f".format(java.util.Locale.US, rxRate)} КБ/с ↑ ${"%.1f".format(java.util.Locale.US, txRate)} КБ/с"
             sendState(state, seconds, rxRate, txRate)
-            updateNotification("$activeCountry · ↓ ${"%.1f".format(java.util.Locale.US, rxRate)} ↑ ${"%.1f".format(java.util.Locale.US, txRate)} КБ/с", includeDisconnect = true)
+            updateNotification(
+                "$activeCountry · ↓ ${"%.1f".format(java.util.Locale.US, rxRate)} ↑ ${"%.1f".format(java.util.Locale.US, txRate)} КБ/с",
+                includeDisconnect = true
+            )
             handler.postDelayed(this, 1_000L)
         }
     }
@@ -145,13 +150,16 @@ class XrayVpnService : VpnService() {
             Thread {
                 val ok = runCatching {
                     val config = activeConfig ?: error("Нет активной конфигурации")
-                    Libv2ray.measureOutboundDelay(config, "https://www.gstatic.com/generate_204") >= 0L
+                    Libv2ray.measureOutboundDelay(
+                        config,
+                        "https://www.gstatic.com/generate_204"
+                    ) >= 0L
                 }.getOrDefault(false)
                 if (!ok) {
                     sendState("Сервер не отвечает · можно быстро переключиться")
                     updateNotification("Нет ответа · $activeCountry", includeDisconnect = true)
                 }
-                handler.postDelayed(healthTicker, HEALTH_CHECK_INTERVAL_MS)
+                if (monitorRunning) handler.postDelayed(healthTicker, HEALTH_CHECK_INTERVAL_MS)
             }.start()
         }
     }
@@ -174,7 +182,12 @@ class XrayVpnService : VpnService() {
         core = null
     }
 
-    private fun sendState(message: String, duration: Long = 0L, rx: Double = 0.0, tx: Double = 0.0) {
+    private fun sendState(
+        message: String,
+        duration: Long = 0L,
+        rx: Double = 0.0,
+        tx: Double = 0.0
+    ) {
         sendBroadcast(
             Intent(ACTION_STATE).setPackage(packageName)
                 .putExtra(EXTRA_STATE, message)
@@ -193,22 +206,30 @@ class XrayVpnService : VpnService() {
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "VPN Finder", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL_ID, "SERGEX VPN", NotificationManager.IMPORTANCE_LOW)
             )
         }
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_warning)
-            .setContentTitle("VPN Finder")
+            .setContentTitle("SERGEX VPN")
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+
         if (includeDisconnect) {
-            val stopIntent = Intent(this, XrayVpnService::class.java).setAction(ACTION_DISCONNECT)
+            val stopIntent = Intent(this, XrayVpnService::class.java)
+                .setAction(ACTION_DISCONNECT)
             val pending = PendingIntent.getService(
-                this, 12, stopIntent,
+                this,
+                12,
+                stopIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Отключить", pending)
+            builder.addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                "Отключить",
+                pending
+            )
         }
         return builder.build()
     }
@@ -249,7 +270,7 @@ class XrayVpnService : VpnService() {
         const val EXTRA_DURATION = "duration"
         const val EXTRA_RX_RATE = "rx_rate"
         const val EXTRA_TX_RATE = "tx_rate"
-        private const val CHANNEL_ID = "vpn_finder_vpn"
+        private const val CHANNEL_ID = "sergex_vpn"
         private const val NOTIFICATION_ID = 101
         private const val HEALTH_CHECK_INTERVAL_MS = 30_000L
     }
