@@ -28,6 +28,14 @@ object XrayConfigBuilder {
         }
 
         val outbound = link.first
+        if (endpointIp != null) {
+            when (node.protocol) {
+                ProxyProtocol.VLESS, ProxyProtocol.VMESS ->
+                    outbound.getJSONArray("vnext").getJSONObject(0).put("address", endpointIp)
+                ProxyProtocol.TROJAN ->
+                    outbound.getJSONArray("servers").getJSONObject(0).put("address", endpointIp)
+            }
+        }
         val stream = link.second
         val outbounds = JSONArray().put(
             JSONObject()
