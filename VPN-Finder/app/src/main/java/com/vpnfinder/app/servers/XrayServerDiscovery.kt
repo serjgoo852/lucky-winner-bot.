@@ -3,6 +3,7 @@ package com.vpnfinder.app.servers
 import com.vpnfinder.app.xray.XrayOutboundProbe
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
