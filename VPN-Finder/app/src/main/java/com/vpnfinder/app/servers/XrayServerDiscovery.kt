@@ -4,7 +4,6 @@ import com.vpnfinder.app.xray.XrayOutboundProbe
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -47,16 +46,13 @@ class XrayServerDiscovery(
     suspend fun refresh(
         onProgress: suspend (Int, Int, String) -> Unit = { _, _, _ -> }
     ): DiscoveryResult {
-        searchJob?.cancel()
-
-        val current = coroutineScope {
-            async {
-                performRefresh(onProgress)
-            }
-        }
+        val current = currentCoroutineContext()[Job]
+            ?: error("Поиск должен выполняться внутри корутины")
+        searchJob?.takeIf { it !== current }?.cancel()
         searchJob = current
+
         return try {
-            current.await()
+            performRefresh(onProgress)
         } finally {
             if (searchJob === current) searchJob = null
         }
