@@ -1,15 +1,16 @@
 package com.vpnfinder.app.servers
 
 import com.vpnfinder.app.xray.XrayOutboundProbe
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import java.util.concurrent.atomic.AtomicInteger
-import kotlin.math.max
 
 data class VerifiedServer(
     val node: ServerNode,
@@ -28,33 +29,51 @@ data class DiscoveryResult(
 )
 
 /**
- * Prioritizes VLESS Reality (especially WS/gRPC), Trojan, then other VLESS/VMess.
- * Candidates are shuffled inside each priority group to avoid testing the same
- * first endpoints on every refresh. Each candidate gets one Xray probe.
+ * Loads TCP-reachable nodes, prioritizes useful protocols and checks at most
+ * 200 shuffled candidates. A refresh cancels the previous refresh. Four workers
+ * probe in parallel and the queue is stopped immediately after five successes.
  */
 class XrayServerDiscovery(
     private val serverManager: ServerManager = ServerManager(),
     private val xrayProbe: XrayOutboundProbe = XrayOutboundProbe(),
     private val maxXrayCandidates: Int = 200,
-    private val xrayBatchSize: Int = 60,
-    private val maxConcurrentXrayTests: Int = 3,
-    private val targetVerifiedResults: Int = 10,
-    private val maxResults: Int = 15,
+    private val maxConcurrentXrayTests: Int = 4,
+    private val targetVerifiedResults: Int = 5,
     private val maxAllowedDelayMs: Long = 3_500L
 ) {
+    @Volatile
+    private var searchJob: Job? = null
+
     suspend fun refresh(
         onProgress: suspend (Int, Int, String) -> Unit = { _, _, _ -> }
+    ): DiscoveryResult {
+        searchJob?.cancel()
+
+        val current = coroutineScope {
+            async {
+                performRefresh(onProgress)
+            }
+        }
+        searchJob = current
+        return try {
+            current.await()
+        } finally {
+            if (searchJob === current) searchJob = null
+        }
+    }
+
+    private suspend fun performRefresh(
+        onProgress: suspend (Int, Int, String) -> Unit
     ): DiscoveryResult {
         onProgress(0, 0, "Загружаю подписки и проверяю TCP-доступность…")
         val tcp = serverManager.refreshCandidates()
 
-        // Keep protocol priority deterministic, but randomize nodes within each
-        // bucket so repeated refreshes do not probe the same endpoints first.
         val candidates = tcp.candidates
-            .groupBy { protocolPriority(it) }
+            .groupBy(::protocolPriority)
             .toSortedMap()
             .values
-            .flatMap { bucket -> bucket.shuffled() }
+            .flatMap { it.shuffled() }
+            .shuffled()
             .take(maxXrayCandidates)
 
         onProgress(
@@ -63,54 +82,88 @@ class XrayServerDiscovery(
             "TCP проверено: ${tcp.testedTcpCount}; живых адресов: ${tcp.candidates.size}. Проверяю Xray…"
         )
 
+        if (candidates.isEmpty()) {
+            onProgress(0, 0, "TCP-доступных серверов не найдено")
+            return DiscoveryResult(
+                verified = emptyList(),
+                tcpCandidates = tcp.candidates.size,
+                tcpTested = tcp.testedTcpCount,
+                tcpSkippedByLimit = tcp.skippedByLimit,
+                rejectedByTcp = tcp.rejectedCount,
+                rejectedByXray = 0,
+                sourceStats = tcp.sources
+            )
+        }
+
         val semaphore = Semaphore(maxConcurrentXrayTests)
-        val completed = AtomicInteger(0)
-        val passedXray = mutableListOf<VerifiedServer>()
+        val candidateQueue = Channel<ServerNode>(Channel.UNLIMITED)
+        val resultQueue = Channel<Pair<ServerNode, VerifiedServer?>>(Channel.UNLIMITED)
+        val verified = mutableListOf<VerifiedServer>()
         var checkedCount = 0
 
-        // Test in batches. Stop as soon as enough usable nodes are found, while
-        // retaining a hard upper bound of maxXrayCandidates.
-        for (batch in candidates.chunked(xrayBatchSize)) {
-            if (passedXray.size >= targetVerifiedResults) break
-
-            val batchResults = coroutineScope {
-                batch.map { node ->
-                    async(Dispatchers.IO) {
-                        semaphore.withPermit {
-                            val probe = xrayProbe.test(node)
-                            val done = completed.incrementAndGet()
-                            withContext(Dispatchers.Main.immediate) {
-                                onProgress(done, candidates.size, "Проверка Xray: $done/${candidates.size}")
-                            }
-                            if (probe.error == null && probe.delayMs in 0..maxAllowedDelayMs) {
-                                // A single successful probe is used by design; no
-                                // second request is made just to estimate variance.
-                                VerifiedServer(node, probe.delayMs, 100)
-                            } else {
+        coroutineScope {
+            val workers = List(maxConcurrentXrayTests) {
+                async(Dispatchers.IO) {
+                    for (node in candidateQueue) {
+                        val result = semaphore.withPermit {
+                            try {
+                                val probe = xrayProbe.test(node)
+                                if (probe.error == null && probe.delayMs in 0..maxAllowedDelayMs) {
+                                    VerifiedServer(node, probe.delayMs, 100)
+                                } else {
+                                    null
+                                }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Throwable) {
                                 null
                             }
                         }
+                        resultQueue.send(node to result)
                     }
-                }.awaitAll()
+                }
             }
 
-            checkedCount += batch.size
-            passedXray += batchResults.filterNotNull()
+            try {
+                candidates.forEach { candidateQueue.send(it) }
+                candidateQueue.close()
+
+                while (checkedCount < candidates.size && verified.size < targetVerifiedResults) {
+                    val (node, result) = resultQueue.receive()
+                    checkedCount++
+                    if (result != null) verified += result
+
+                    val count = checkedCount
+                    val found = verified.size
+                    withContext(Dispatchers.Main.immediate) {
+                        onProgress(
+                            count,
+                            candidates.size,
+                            "Проверка Xray: $count/${candidates.size} · найдено: $found/$targetVerifiedResults"
+                        )
+                    }
+                }
+            } finally {
+                candidateQueue.close()
+                workers.forEach { it.cancel() }
+                resultQueue.close()
+            }
         }
 
-        val verified = passedXray
-            .sortedWith(compareBy<VerifiedServer> { it.realDelayMs }.thenByDescending { it.stabilityPercent })
-            .take(maxResults)
-
-        onProgress(checkedCount, checkedCount, "Проверка Xray завершена: найдено рабочих узлов — ${verified.size}")
+        val sorted = verified.sortedBy { it.realDelayMs }
+        onProgress(
+            checkedCount,
+            candidates.size,
+            "Проверка завершена: найдено рабочих серверов — ${sorted.size}"
+        )
 
         return DiscoveryResult(
-            verified = verified,
+            verified = sorted,
             tcpCandidates = tcp.candidates.size,
             tcpTested = tcp.testedTcpCount,
             tcpSkippedByLimit = tcp.skippedByLimit,
             rejectedByTcp = tcp.rejectedCount,
-            rejectedByXray = checkedCount - passedXray.size,
+            rejectedByXray = checkedCount - sorted.size,
             sourceStats = tcp.sources
         )
     }
