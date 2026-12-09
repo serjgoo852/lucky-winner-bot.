@@ -139,7 +139,7 @@ class XrayVpnService : VpnService() {
         }
     }
 
-    private val healthTicker = object : Runnable {
+    private val healthTicker: Runnable = object : Runnable {
         override fun run() {
             if (!monitorRunning) return
             Thread {

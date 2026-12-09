@@ -16,8 +16,10 @@
     <application
         android:name=".VpnFinderApplication"
         android:allowBackup="false"
-        android:label="VPN Finder"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:label="SERGEX VPN"
+        android:icon="@drawable/sergex_launcher"
+        android:roundIcon="@drawable/sergex_launcher"
+        android:theme="@android:style/Theme.Material.NoActionBar"
         android:usesCleartextTraffic="false">
         <activity
             android:name=".MainActivity"
