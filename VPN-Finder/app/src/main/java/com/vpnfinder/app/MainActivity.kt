@@ -342,7 +342,6 @@ class MainActivity : Activity() {
         filterCountries = listOf("Все страны") + countries
         val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, filterCountries).apply {
             setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-            setPadding(dp(10), dp(8), dp(10), dp(8))
         }
         countryFilter.adapter = adapter
         countryFilter.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
