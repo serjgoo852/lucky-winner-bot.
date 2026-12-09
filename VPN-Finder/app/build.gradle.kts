@@ -9,10 +9,23 @@ android {
 
     defaultConfig {
         applicationId = "com.vpnfinder.app"
-        minSdk = 33
-        targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0"
+        minSdk = 24
+        targetSdk = 34
+        versionCode = 4
+        versionName = "0.4.0"
+    }
+
+    signingConfigs {
+        getByName("debug") {
+            enableV1Signing = true
+            enableV2Signing = true
+        }
+    }
+
+    buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
 
     compileOptions {
