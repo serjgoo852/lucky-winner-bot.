@@ -1,8 +1,12 @@
 package com.vpnfinder.app
 
 import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.VpnService
+import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup
@@ -10,37 +14,45 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import com.wireguard.android.backend.GoBackend
-import com.wireguard.android.backend.Tunnel
-import com.wireguard.config.Config
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.util.concurrent.Executors
+import com.vpnfinder.app.servers.ServerNode
+import com.vpnfinder.app.servers.VerifiedServer
+import com.vpnfinder.app.servers.XrayServerDiscovery
+import com.vpnfinder.app.xray.XrayConfigBuilder
+import com.vpnfinder.app.xray.XrayVpnService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.Inet4Address
+import java.net.InetAddress
 
 class MainActivity : Activity() {
-    private val worker = Executors.newSingleThreadExecutor()
-    private lateinit var backend: GoBackend
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val discovery = XrayServerDiscovery()
     private lateinit var status: TextView
-    private lateinit var selected: TextView
-    private lateinit var importButton: Button
+    private lateinit var serversBox: LinearLayout
+    private lateinit var refreshButton: Button
     private lateinit var connectButton: Button
-    private var config: Config? = null
-    private var tunnelUp = false
+    private var selected: ServerNode? = null
+    private var pendingConfig: String? = null
+    private var pendingEndpointIp: String? = null
+    private var receiverRegistered = false
 
-    private val tunnel = object : Tunnel {
-        override fun getName(): String = "vpnfinder"
-        override fun onStateChange(newState: Tunnel.State) {
-            runOnUiThread {
-                tunnelUp = newState == Tunnel.State.UP
-                updateConnectionUi()
-            }
+    private val stateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            status.text = intent?.getStringExtra(XrayVpnService.EXTRA_STATE) ?: "Статус изменён"
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        backend = GoBackend(applicationContext)
         buildUi()
+        val filter = IntentFilter(XrayVpnService.ACTION_STATE)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(stateReceiver, filter, RECEIVER_NOT_EXPORTED)
+        else @Suppress("DEPRECATION") registerReceiver(stateReceiver, filter)
+        receiverRegistered = true
     }
 
     private fun buildUi() {
@@ -50,157 +62,160 @@ class MainActivity : Activity() {
             setBackgroundColor(0xFFF4F7FB.toInt())
         }
         val scroll = ScrollView(this)
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-        }
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
-        val heading = TextView(this).apply {
-            text = "VPN Finder"
-            textSize = 30f
+        val title = TextView(this).apply {
+            text = "VPN Finder · Xray"
+            textSize = 26f
+            gravity = Gravity.CENTER
             setTextColor(0xFF14243A.toInt())
-            gravity = Gravity.CENTER
-        }
-        val subtitle = TextView(this).apply {
-            text = "Поиск и проверка VPN-соединений"
-            textSize = 15f
-            setTextColor(0xFF526176.toInt())
-            gravity = Gravity.CENTER
-            setPadding(0, 8, 0, 24)
         }
         status = TextView(this).apply {
-            text = "Статус: отключено"
-            textSize = 17f
-            setTextColor(0xFF14243A.toInt())
+            text = "Нажмите «Обновить серверы»"
+            textSize = 15f
             gravity = Gravity.CENTER
-            setPadding(12, 18, 12, 18)
-        }
-        selected = TextView(this).apply {
-            text = "Сервер не выбран. Импортируйте WireGuard-конфигурацию (.conf)."
-            textSize = 14f
             setTextColor(0xFF526176.toInt())
-            gravity = Gravity.CENTER
-            setPadding(8, 8, 8, 20)
+            setPadding(8, 18, 8, 18)
         }
-        importButton = Button(this).apply {
-            text = "Добавить конфигурацию"
-            setOnClickListener { chooseConfig() }
+        refreshButton = Button(this).apply {
+            text = "Обновить серверы"
+            setOnClickListener { refreshServers() }
         }
+        serversBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         connectButton = Button(this).apply {
             text = "Подключить"
             isEnabled = false
-            setOnClickListener { toggleConnection() }
+            setOnClickListener { requestConnection() }
         }
-        val note = TextView(this).apply {
-            text = "На первом этапе приложение уже умеет импортировать WireGuard-файл и управлять настоящим VPN-туннелем. Автоматический каталог серверов будет подключён после проверки разрешённых бесплатных источников. Непроверенные адреса не показываются."
-            textSize = 13f
+        val disconnect = Button(this).apply {
+            text = "Отключить"
+            setOnClickListener {
+                startService(Intent(this@MainActivity, XrayVpnService::class.java).setAction(XrayVpnService.ACTION_DISCONNECT))
+            }
+        }
+        val info = TextView(this).apply {
+            text = "В список попадают только серверы, прошедшие TCP-проверку и реальный запрос через Xray. Бесплатные узлы могут перестать работать в любой момент."
+            textSize = 12f
             setTextColor(0xFF64748B.toInt())
-            setPadding(8, 28, 8, 8)
+            setPadding(8, 20, 8, 8)
         }
 
-        content.addView(heading, matchWrap())
-        content.addView(subtitle, matchWrap())
-        content.addView(status, matchWrap())
-        content.addView(selected, matchWrap())
-        content.addView(importButton, matchWrap())
-        content.addView(connectButton, matchWrap())
-        content.addView(note, matchWrap())
+        listOf(title, status, refreshButton, serversBox, connectButton, disconnect, info).forEach {
+            content.addView(it, matchWrap())
+        }
         scroll.addView(content)
-        page.addView(scroll, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
-        ))
+        page.addView(scroll, LinearLayout.LayoutParams(-1, -1))
         setContentView(page)
+    }
+
+    private fun refreshServers() {
+        refreshButton.isEnabled = false
+        connectButton.isEnabled = false
+        selected = null
+        serversBox.removeAllViews()
+        status.text = "Загружаю подписки и проверяю серверы…"
+        scope.launch {
+            try {
+                val result = discovery.refresh()
+                result.verified.forEach(::addServerRow)
+                status.text = "Источники: ${result.sourceStats.count { it.parsedCount > 0 }} из ${result.sourceStats.size}; TCP-кандидатов: ${result.tcpCandidates}; проверено Xray: ${result.verified.size}; отсеяно Xray: ${result.rejectedByXray}"
+                if (result.verified.isEmpty()) status.text = "Рабочих серверов сейчас не найдено. Попробуйте обновить позже."
+            } catch (e: Exception) {
+                status.text = "Ошибка обновления: ${e.message ?: "неизвестная ошибка"}"
+            } finally {
+                refreshButton.isEnabled = true
+            }
+        }
+    }
+
+    private fun addServerRow(server: VerifiedServer) {
+        val node = server.node
+        val country = node.countryName ?: node.countryCode ?: "Страна неизвестна"
+        val label = "${node.flag} $country · ${node.protocol} · TCP ${node.tcpPingMs} мс · Xray ${server.realDelayMs} мс"
+        val row = Button(this).apply {
+            text = label
+            isAllCaps = false
+            setOnClickListener {
+                selected = node
+                connectButton.isEnabled = true
+                status.text = "Выбран сервер: $label"
+            }
+        }
+        serversBox.addView(row, matchWrap())
+    }
+
+    private fun requestConnection() {
+        val node = selected ?: return
+        connectButton.isEnabled = false
+        status.text = "Подготавливаю соединение…"
+        scope.launch {
+            try {
+                val ip = withContext(Dispatchers.IO) { resolvePublicIpv4(node.host) }
+                val config = XrayConfigBuilder.buildTunConfig(node, ip)
+                pendingConfig = config
+                pendingEndpointIp = ip
+                val permission = VpnService.prepare(this@MainActivity)
+                if (permission != null) {
+                    startActivityForResult(permission, REQUEST_VPN_PERMISSION)
+                } else {
+                    startXrayService()
+                }
+            } catch (e: Exception) {
+                status.text = "Не удалось подготовить сервер: ${e.message}"
+                connectButton.isEnabled = true
+            }
+        }
+    }
+
+    private fun startXrayService() {
+        val config = pendingConfig ?: return
+        val endpoint = pendingEndpointIp ?: return
+        val intent = Intent(this, XrayVpnService::class.java)
+            .setAction(XrayVpnService.ACTION_CONNECT)
+            .putExtra(XrayVpnService.EXTRA_CONFIG, config)
+            .putExtra(XrayVpnService.EXTRA_ENDPOINT_IP, endpoint)
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+        status.text = "Запускаю Xray-туннель…"
+    }
+
+    @Deprecated("VPN permission callback")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_VPN_PERMISSION) {
+            if (resultCode == RESULT_OK) startXrayService()
+            else {
+                status.text = "Разрешение на VPN не предоставлено"
+                connectButton.isEnabled = selected != null
+            }
+        }
+    }
+
+    private fun resolvePublicIpv4(host: String): String {
+        val address = InetAddress.getAllByName(host).firstOrNull { it is Inet4Address }
+            ?: error("Не удалось определить IPv4-адрес сервера")
+        require(!address.isAnyLocalAddress && !address.isLoopbackAddress &&
+            !address.isLinkLocalAddress && !address.isSiteLocalAddress && !address.isMulticastAddress) {
+            "Адрес сервера не является публичным"
+        }
+        val bytes = address.address.map { it.toInt() and 0xff }
+        require(bytes[0] != 0 && bytes[0] != 10 && bytes[0] != 127 && bytes[0] < 224 &&
+            !(bytes[0] == 100 && bytes[1] in 64..127) &&
+            !(bytes[0] == 172 && bytes[1] in 16..31) &&
+            !(bytes[0] == 192 && bytes[1] == 168)) { "Сервер использует непубличный IPv4" }
+        return address.hostAddress ?: error("Неизвестный IP")
     }
 
     private fun matchWrap() = LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
     ).apply { bottomMargin = 10 }
 
-    private fun chooseConfig() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "*/*"
-        }
-        startActivityForResult(intent, REQUEST_CONFIG)
-    }
-
-    @Deprecated("Legacy callback kept for compatibility with the minimal Android activity")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (resultCode != RESULT_OK) return
-
-        when (requestCode) {
-            REQUEST_CONFIG -> {
-                val uri = data?.data ?: return
-                try {
-                    val parsed = contentResolver.openInputStream(uri)?.use { input ->
-                        Config.parse(BufferedReader(InputStreamReader(input, Charsets.UTF_8)))
-                    } ?: throw IllegalStateException("Не удалось открыть файл")
-                    config = parsed
-                    selected.text = "Конфигурация загружена и проверена на корректность формата WireGuard."
-                    status.text = "Статус: готово к подключению"
-                    connectButton.isEnabled = true
-                } catch (e: Exception) {
-                    config = null
-                    connectButton.isEnabled = false
-                    status.text = "Ошибка конфигурации: ${e.message ?: "неизвестная ошибка"}"
-                }
-            }
-            REQUEST_VPN_PERMISSION -> connectNow()
-        }
-    }
-
-    private fun toggleConnection() {
-        if (tunnelUp) {
-            worker.execute {
-                try {
-                    backend.setState(tunnel, Tunnel.State.DOWN, null)
-                    runOnUiThread { status.text = "Статус: отключено" }
-                } catch (e: Exception) {
-                    runOnUiThread { status.text = "Ошибка отключения: ${e.message}" }
-                }
-            }
-            return
-        }
-
-        val permissionIntent = VpnService.prepare(this)
-        if (permissionIntent != null) {
-            startActivityForResult(permissionIntent, REQUEST_VPN_PERMISSION)
-        } else {
-            connectNow()
-        }
-    }
-
-    private fun connectNow() {
-        val loaded = config ?: return
-        connectButton.isEnabled = false
-        status.text = "Статус: подключение…"
-        worker.execute {
-            try {
-                backend.setState(tunnel, Tunnel.State.UP, loaded)
-                runOnUiThread { status.text = "Статус: VPN подключён" }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    status.text = "Не удалось подключиться: ${e.message ?: "ошибка VPN"}"
-                    connectButton.isEnabled = true
-                }
-            }
-        }
-    }
-
-    private fun updateConnectionUi() {
-        status.text = if (tunnelUp) "Статус: VPN подключён" else "Статус: отключено"
-        connectButton.text = if (tunnelUp) "Отключить" else "Подключить"
-        connectButton.isEnabled = config != null
-    }
-
     override fun onDestroy() {
-        worker.shutdown()
+        if (receiverRegistered) unregisterReceiver(stateReceiver)
+        scope.cancel()
         super.onDestroy()
     }
 
     companion object {
-        private const val REQUEST_CONFIG = 4101
         private const val REQUEST_VPN_PERMISSION = 4102
     }
 }
