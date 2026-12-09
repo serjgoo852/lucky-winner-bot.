@@ -9,7 +9,6 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.math.abs
 import kotlin.math.max
 
 data class VerifiedServer(
@@ -29,69 +28,81 @@ data class DiscoveryResult(
 )
 
 /**
- * Prioritizes VLESS Reality and Trojan, then performs two independent Xray
- * outbound checks. Hysteria2 is intentionally not accepted: Xray-core does
- * not implement Hysteria2; that protocol requires a sing-box engine.
+ * Prioritizes VLESS Reality (especially WS/gRPC), Trojan, then other VLESS/VMess.
+ * Candidates are shuffled inside each priority group to avoid testing the same
+ * first endpoints on every refresh. Each candidate gets one Xray probe.
  */
 class XrayServerDiscovery(
     private val serverManager: ServerManager = ServerManager(),
     private val xrayProbe: XrayOutboundProbe = XrayOutboundProbe(),
-    private val maxXrayCandidates: Int = 60,
+    private val maxXrayCandidates: Int = 200,
+    private val xrayBatchSize: Int = 60,
     private val maxConcurrentXrayTests: Int = 3,
+    private val targetVerifiedResults: Int = 10,
     private val maxResults: Int = 15,
-    private val maxAllowedDelayMs: Long = 1_500L
+    private val maxAllowedDelayMs: Long = 3_500L
 ) {
     suspend fun refresh(
         onProgress: suspend (Int, Int, String) -> Unit = { _, _, _ -> }
     ): DiscoveryResult {
         onProgress(0, 0, "Загружаю подписки и проверяю TCP-доступность…")
         val tcp = serverManager.refreshCandidates()
-        val priorityBuckets = tcp.candidates.groupBy { protocolPriority(it) }.toSortedMap()
-        val perProtocolSample = (maxXrayCandidates / priorityBuckets.size.coerceAtLeast(1)).coerceAtLeast(5)
-        val balancedCandidates = priorityBuckets.values.flatMap { bucket ->
-            bucket.sortedBy { it.tcpPingMs }.take(perProtocolSample)
-        }
-        val candidates = (balancedCandidates + tcp.candidates
-            .sortedWith(compareBy<ServerNode> { protocolPriority(it) }.thenBy { it.tcpPingMs }))
-            .distinctBy { it.id }
+
+        // Keep protocol priority deterministic, but randomize nodes within each
+        // bucket so repeated refreshes do not probe the same endpoints first.
+        val candidates = tcp.candidates
+            .groupBy { protocolPriority(it) }
+            .toSortedMap()
+            .values
+            .flatMap { bucket -> bucket.shuffled() }
             .take(maxXrayCandidates)
-        onProgress(0, candidates.size, "TCP проверено: ${tcp.testedTcpCount}; живых адресов: ${tcp.candidates.size}. Проверяю Xray…")
+
+        onProgress(
+            0,
+            candidates.size,
+            "TCP проверено: ${tcp.testedTcpCount}; живых адресов: ${tcp.candidates.size}. Проверяю Xray…"
+        )
+
         val semaphore = Semaphore(maxConcurrentXrayTests)
         val completed = AtomicInteger(0)
+        val passedXray = mutableListOf<VerifiedServer>()
+        var checkedCount = 0
 
-        val results = coroutineScope {
-            candidates.map { node ->
-                async(Dispatchers.IO) {
-                    semaphore.withPermit {
-                        val first = xrayProbe.test(node)
-                        val second = if (first.error == null && first.delayMs in 0..maxAllowedDelayMs) {
-                            xrayProbe.test(node)
-                        } else {
-                            first
-                        }
-                        val done = completed.incrementAndGet()
-                        withContext(Dispatchers.Main.immediate) {
-                            onProgress(done, candidates.size, "Проверка Xray: $done/${candidates.size}")
-                        }
-                        if (first.error != null || second.error != null ||
-                            first.delayMs !in 0..maxAllowedDelayMs ||
-                            second.delayMs !in 0..maxAllowedDelayMs
-                        ) null else {
-                            val average = (first.delayMs + second.delayMs) / 2L
-                            val spread = abs(first.delayMs - second.delayMs)
-                            val stability = (100L - (spread * 100L / max(1L, max(first.delayMs, second.delayMs))))
-                                .coerceIn(0L, 100L).toInt()
-                            VerifiedServer(node, average, stability)
+        // Test in batches. Stop as soon as enough usable nodes are found, while
+        // retaining a hard upper bound of maxXrayCandidates.
+        for (batch in candidates.chunked(xrayBatchSize)) {
+            if (passedXray.size >= targetVerifiedResults) break
+
+            val batchResults = coroutineScope {
+                batch.map { node ->
+                    async(Dispatchers.IO) {
+                        semaphore.withPermit {
+                            val probe = xrayProbe.test(node)
+                            val done = completed.incrementAndGet()
+                            withContext(Dispatchers.Main.immediate) {
+                                onProgress(done, candidates.size, "Проверка Xray: $done/${candidates.size}")
+                            }
+                            if (probe.error == null && probe.delayMs in 0..maxAllowedDelayMs) {
+                                // A single successful probe is used by design; no
+                                // second request is made just to estimate variance.
+                                VerifiedServer(node, probe.delayMs, 100)
+                            } else {
+                                null
+                            }
                         }
                     }
-                }
-            }.awaitAll()
+                }.awaitAll()
+            }
+
+            checkedCount += batch.size
+            passedXray += batchResults.filterNotNull()
         }
 
-        val passedXray = results.filterNotNull()
         val verified = passedXray
             .sortedWith(compareBy<VerifiedServer> { it.realDelayMs }.thenByDescending { it.stabilityPercent })
             .take(maxResults)
+
+        onProgress(checkedCount, checkedCount, "Проверка Xray завершена: найдено рабочих узлов — ${verified.size}")
 
         return DiscoveryResult(
             verified = verified,
@@ -99,7 +110,7 @@ class XrayServerDiscovery(
             tcpTested = tcp.testedTcpCount,
             tcpSkippedByLimit = tcp.skippedByLimit,
             rejectedByTcp = tcp.rejectedCount,
-            rejectedByXray = candidates.size - passedXray.size,
+            rejectedByXray = checkedCount - passedXray.size,
             sourceStats = tcp.sources
         )
     }
@@ -107,12 +118,17 @@ class XrayServerDiscovery(
     private fun protocolPriority(node: ServerNode): Int {
         val raw = node.rawUri.lowercase()
         val query = raw.substringAfter('?', "").substringBefore('#')
+        val isReality = Regex("(^|&)security=reality(&|$)").containsMatchIn(query)
+        val isWsOrGrpc = Regex("(^|&)type=(ws|grpc)(&|$)").containsMatchIn(query)
+
         return when {
-            node.protocol == ProxyProtocol.VLESS && Regex("(^|&)security=reality(&|$)").containsMatchIn(query) -> 0
-            node.protocol == ProxyProtocol.TROJAN -> 1
-            node.protocol == ProxyProtocol.VLESS -> 2
-            node.protocol == ProxyProtocol.VMESS -> 3
-            else -> 4
+            node.protocol == ProxyProtocol.VLESS && isReality && isWsOrGrpc -> 0
+            node.protocol == ProxyProtocol.VLESS && isReality -> 1
+            node.protocol == ProxyProtocol.TROJAN -> 2
+            node.protocol == ProxyProtocol.VLESS && isWsOrGrpc -> 3
+            node.protocol == ProxyProtocol.VLESS -> 4
+            node.protocol == ProxyProtocol.VMESS -> 5
+            else -> 6
         }
     }
 }
