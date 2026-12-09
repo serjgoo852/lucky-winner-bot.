@@ -28,6 +28,8 @@ object XrayConfigBuilder {
         }
 
         val outbound = link.first
+        val stream = link.second
+        applyHostFallbacks(stream, node.host)
         if (endpointIp != null) {
             when (node.protocol) {
                 ProxyProtocol.VLESS, ProxyProtocol.VMESS ->
@@ -54,6 +56,9 @@ object XrayConfigBuilder {
                     .put("type", "field")
                     .put("outboundTag", "proxy")
                     .put("network", "tcp,udp"))))
+            .put("dns", JSONObject()
+                .put("servers", JSONArray().put("1.1.1.1").put("8.8.8.8"))
+                .put("queryStrategy", "UseIPv4"))
 
         if (tun) {
             val settings = JSONObject()
@@ -119,6 +124,7 @@ object XrayConfigBuilder {
             q["type"] = "ws"
             q["path"] = q["wspath"].orEmpty()
         }
+        if (q["security"].isNullOrBlank()) q["security"] = "tls"
         val settings = JSONObject().put("servers", JSONArray().put(JSONObject()
             .put("address", requireNotNull(uri.host))
             .put("port", validPort(uri.port))
@@ -179,6 +185,33 @@ object XrayConfigBuilder {
             }
         }
         return stream
+    }
+
+    private fun applyHostFallbacks(stream: JSONObject, host: String) {
+        when (stream.optString("security")) {
+            "tls" -> {
+                val tls = stream.optJSONObject("tlsSettings") ?: JSONObject()
+                if (tls.optString("serverName").isBlank()) tls.put("serverName", host)
+                stream.put("tlsSettings", tls)
+            }
+            "reality" -> {
+                val reality = stream.optJSONObject("realitySettings") ?: JSONObject()
+                if (reality.optString("serverName").isBlank()) reality.put("serverName", host)
+                stream.put("realitySettings", reality)
+            }
+        }
+        if (stream.optString("network") == "ws") {
+            val ws = stream.optJSONObject("wsSettings") ?: JSONObject()
+            val headers = ws.optJSONObject("headers") ?: JSONObject()
+            if (headers.optString("Host").isBlank()) headers.put("Host", host)
+            ws.put("headers", headers)
+            stream.put("wsSettings", ws)
+        }
+        if (stream.optString("network") == "grpc") {
+            val grpc = stream.optJSONObject("grpcSettings") ?: JSONObject()
+            if (grpc.optString("authority").isBlank()) grpc.put("authority", host)
+            stream.put("grpcSettings", grpc)
+        }
     }
 
     private fun query(raw: String?): MutableMap<String, String> {
