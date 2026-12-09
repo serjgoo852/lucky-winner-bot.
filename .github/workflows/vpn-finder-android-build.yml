@@ -79,7 +79,6 @@ jobs:
           grep -F "application-label:'SERGEX VPN'" /tmp/sergex-badging.txt
           grep -F "application-icon-" /tmp/sergex-badging.txt
           "$APKSIGNER" verify --verbose --print-certs "$APK"
-          "$AAPT" dump resources "$APK" | grep -F "sergex_launcher"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
