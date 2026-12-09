@@ -15,22 +15,52 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Checkout VPN Finder
         uses: actions/checkout@v4
+
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+
+      - name: Set up Go 1.27
+        uses: actions/setup-go@v6
+        with:
+          go-version: "1.27.x"
+          cache: false
+
+      - name: Set up Android SDK and NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android platform and NDK
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_PATH"
+
+      - name: Build pinned AndroidLibXrayLite AAR (LGPL-3.0)
+        run: |
+          git clone https://github.com/2dust/AndroidLibXrayLite.git
+          cd AndroidLibXrayLite
+          git checkout d0c6c4ae1b09c912070c8288bd0dbcc2e492ac29
+          go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20260908204917-8b95e45f8d3e
+          gomobile init
+          mkdir -p "$GITHUB_WORKSPACE/VPN-Finder/app/libs"
+          gomobile bind -target=android/arm64,android/arm -androidapi 26 -trimpath -ldflags="-s -w -buildid= -checklinkname=0" -o "$GITHUB_WORKSPACE/VPN-Finder/app/libs/libv2ray.aar" ./
+          cp LICENSE "$GITHUB_WORKSPACE/VPN-Finder/app/src/main/assets/ANDROIDLIBXRAYLITE-LICENSE.txt"
+
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+
       - name: Build debug APK
         working-directory: VPN-Finder
         run: gradle assembleDebug
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: vpn-finder-debug
+          name: vpn-finder-xray-debug
           path: VPN-Finder/app/build/outputs/apk/debug/app-debug.apk
