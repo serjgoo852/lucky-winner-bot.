@@ -59,8 +59,8 @@ object XrayConfigBuilder {
             val settings = JSONObject()
                 .put("name", "vpnfinder0")
                 .put("MTU", 1500)
-                .put("gateway", JSONArray().put("10.77.0.1/30"))
-                .put("dns", JSONArray().put(TEST_DNS))
+                .put("gateway", JSONArray().put("10.77.0.1/30").put("fd00:77::1/126"))
+                .put("dns", JSONArray().put(TEST_DNS).put("2606:4700:4700::1111"))
             root.put("inbounds", JSONArray().put(JSONObject()
                 .put("tag", "tun")
                 .put("protocol", "tun")
@@ -86,7 +86,10 @@ object XrayConfigBuilder {
 
     private fun parseVmess(raw: String): Pair<JSONObject, JSONObject> {
         val encoded = raw.substringAfter("vmess://")
-        val decoded = String(android.util.Base64.decode(encoded, android.util.Base64.DEFAULT), StandardCharsets.UTF_8)
+        val bytes = runCatching { android.util.Base64.decode(encoded, android.util.Base64.DEFAULT) }
+            .recoverCatching { android.util.Base64.decode(encoded, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP) }
+            .getOrThrow()
+        val decoded = String(bytes, StandardCharsets.UTF_8)
         val vm = JSONObject(decoded)
         val host = vm.optString("add")
         val port = vm.optString("port").toInt()
