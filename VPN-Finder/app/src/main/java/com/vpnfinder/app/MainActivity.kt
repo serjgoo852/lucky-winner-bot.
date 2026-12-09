@@ -423,13 +423,12 @@ class MainActivity : Activity() {
         connectButton.isEnabled = false
         autoButton.isEnabled = false
         switchButton.isEnabled = false
-        status.text = "Повторно проверяю сервер перед подключением…"
+        status.text = "Запускаю подключение к проверенному серверу…"
         scope.launch {
             try {
-                val probe = withContext(Dispatchers.IO) { XrayOutboundProbe().test(node) }
-                require(probe.error == null && probe.delayMs in 0..1_500L) {
-                    "Сервер больше не проходит проверку. Выберите другой или обновите список."
-                }
+                // The node has already passed the full Xray probe during refresh.
+                // Do not immediately probe it again: start the real tunnel and let
+                // XrayVpnService verify outbound traffic after the TUN is established.
                 val ip = withContext(Dispatchers.IO) { resolvePublicIpv4(node.host) }
                 val config = XrayConfigBuilder.buildTunConfig(node, ip)
                 val intent = Intent(this@MainActivity, XrayVpnService::class.java)
