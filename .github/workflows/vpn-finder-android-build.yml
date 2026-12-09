@@ -46,7 +46,7 @@ jobs:
           git checkout d0c6c4ae1b09c912070c8288bd0dbcc2e492ac29
           go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20260908204917-8b95e45f8d3e
           gomobile init
-          mkdir -p "$GITHUB_WORKSPACE/VPN-Finder/app/libs"
+          mkdir -p "$GITHUB_WORKSPACE/VPN-Finder/app/libs" "$GITHUB_WORKSPACE/VPN-Finder/app/src/main/assets"
           gomobile bind -target=android/arm64,android/arm -androidapi 26 -trimpath -ldflags="-s -w -buildid= -checklinkname=0" -o "$GITHUB_WORKSPACE/VPN-Finder/app/libs/libv2ray.aar" ./
           cp LICENSE "$GITHUB_WORKSPACE/VPN-Finder/app/src/main/assets/ANDROIDLIBXRAYLITE-LICENSE.txt"
 
