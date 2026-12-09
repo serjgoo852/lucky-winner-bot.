@@ -11,6 +11,10 @@ on:
       - ".github/workflows/vpn-finder-android-build.yml"
   workflow_dispatch:
 
+concurrency:
+  group: vpn-finder-android-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
