@@ -51,7 +51,7 @@ class MainActivity : Activity() {
         buildUi()
         val filter = IntentFilter(XrayVpnService.ACTION_STATE)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(stateReceiver, filter, RECEIVER_NOT_EXPORTED)
-        else @Suppress("DEPRECATION") registerReceiver(stateReceiver, filter)
+        else registerReceiver(stateReceiver, filter)
         receiverRegistered = true
     }
 
