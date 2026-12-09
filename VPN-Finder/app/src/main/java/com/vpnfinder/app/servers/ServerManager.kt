@@ -266,7 +266,7 @@ class ServerManager(
 
         return node.copy(
             countryCode = code,
-            countryName = geo.countryName ?: countryName(code),
+            countryName = countryName(code),
             flag = countryFlag(code)
         )
     }
@@ -343,7 +343,12 @@ class ServerManager(
         return true
     }
 
-    private fun countryName(code: String) = COUNTRY_NAMES[if (code == "UK") "GB" else code] ?: code
+    private fun countryName(code: String): String {
+        val normalized = if (code == "UK") "GB" else code.uppercase(Locale.ROOT)
+        return COUNTRY_NAMES[normalized]
+            ?: Locale("", normalized).getDisplayCountry(Locale("ru")).takeIf { it.isNotBlank() }
+            ?: normalized
+    }
 
     private fun countryFlag(code: String): String {
         val normalized = if (code == "UK") "GB" else code
