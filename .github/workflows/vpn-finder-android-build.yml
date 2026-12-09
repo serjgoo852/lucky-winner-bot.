@@ -52,7 +52,7 @@ jobs:
           go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20260908204917-8b95e45f8d3e
           gomobile init
           mkdir -p "$GITHUB_WORKSPACE/VPN-Finder/app/libs" "$GITHUB_WORKSPACE/VPN-Finder/app/src/main/assets"
-          gomobile bind -target=android/arm64,android/arm -androidapi 26 -trimpath -ldflags="-s -w -buildid= -checklinkname=0" -o "$GITHUB_WORKSPACE/VPN-Finder/app/libs/libv2ray.aar" ./
+          gomobile bind -target=android/arm64,android/arm -androidapi 24 -trimpath -ldflags="-s -w -buildid= -checklinkname=0" -o "$GITHUB_WORKSPACE/VPN-Finder/app/libs/libv2ray.aar" ./
           cp LICENSE "$GITHUB_WORKSPACE/VPN-Finder/app/src/main/assets/ANDROIDLIBXRAYLITE-LICENSE.txt"
 
       - name: Set up Gradle 8.9
@@ -64,8 +64,25 @@ jobs:
         working-directory: VPN-Finder
         run: gradle assembleDebug
 
+      - name: Verify APK package metadata and signatures
+        working-directory: VPN-Finder
+        shell: bash
+        run: |
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          test -s "$APK"
+          "$AAPT" dump badging "$APK" | tee /tmp/sergex-badging.txt
+          grep -F "package: name='com.vpnfinder.app'" /tmp/sergex-badging.txt
+          grep -F "sdkVersion:'24'" /tmp/sergex-badging.txt
+          grep -F "targetSdkVersion:'34'" /tmp/sergex-badging.txt
+          grep -F "application-label:'SERGEX VPN'" /tmp/sergex-badging.txt
+          grep -F "application-icon-" /tmp/sergex-badging.txt
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          "$AAPT" dump xmltree "$APK" AndroidManifest.xml | grep -E "sergex_launcher|sergex_brand"
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: vpn-finder-xray-debug
+          name: sergex-vpn-debug-android7plus
           path: VPN-Finder/app/build/outputs/apk/debug/app-debug.apk
