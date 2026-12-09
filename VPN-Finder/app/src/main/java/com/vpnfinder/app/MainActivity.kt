@@ -30,7 +30,6 @@ import com.vpnfinder.app.servers.ServerNode
 import com.vpnfinder.app.servers.VerifiedServer
 import com.vpnfinder.app.servers.XrayServerDiscovery
 import com.vpnfinder.app.xray.XrayConfigBuilder
-import com.vpnfinder.app.xray.XrayOutboundProbe
 import com.vpnfinder.app.xray.XrayVpnService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
