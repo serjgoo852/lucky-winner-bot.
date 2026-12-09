@@ -119,7 +119,7 @@ class MainActivity : Activity() {
             try {
                 val result = discovery.refresh()
                 result.verified.forEach(::addServerRow)
-                status.text = "Источники: ${result.sourceStats.count { it.parsedCount > 0 }} из ${result.sourceStats.size}; TCP-кандидатов: ${result.tcpCandidates}; проверено Xray: ${result.verified.size}; отсеяно Xray: ${result.rejectedByXray}"
+                status.text = "Источники: ${result.sourceStats.count { it.parsedCount > 0 }} из ${result.sourceStats.size}; TCP проверено: ${result.tcpTested}; живых TCP: ${result.tcpCandidates}; пропущено по лимиту: ${result.tcpSkippedByLimit}; Xray прошло: ${result.verified.size}; Xray не прошло: ${result.rejectedByXray}"
                 if (result.verified.isEmpty()) status.text = "Рабочих серверов сейчас не найдено. Попробуйте обновить позже."
             } catch (e: Exception) {
                 status.text = "Ошибка обновления: ${e.message ?: "неизвестная ошибка"}"
