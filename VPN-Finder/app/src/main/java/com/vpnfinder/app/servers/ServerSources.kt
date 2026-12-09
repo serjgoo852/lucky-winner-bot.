@@ -31,6 +31,11 @@ object ServerSources {
             "ermaozi-mixed",
             "ermaozi mixed (VLESS / VMess / Trojan)",
             "https://raw.githubusercontent.com/ermaozi/get_subscribe/main/subscribe/v2ray.txt"
+        ),
+        SubscriptionSource(
+            "mahdibland-eternity",
+            "MahdiBland Eternity (VMess / Trojan; other protocols ignored)",
+            "https://raw.githubusercontent.com/mahdibland/V2RayAggregator/master/Eternity.txt"
         )
     )
 }
