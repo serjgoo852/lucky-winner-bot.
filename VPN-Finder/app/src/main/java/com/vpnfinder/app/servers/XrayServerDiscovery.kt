@@ -17,6 +17,8 @@ data class VerifiedServer(
 data class DiscoveryResult(
     val verified: List<VerifiedServer>,
     val tcpCandidates: Int,
+    val tcpTested: Int,
+    val tcpSkippedByLimit: Int,
     val rejectedByTcp: Int,
     val rejectedByXray: Int,
     val sourceStats: List<SourceLoadResult>
@@ -55,6 +57,8 @@ class XrayServerDiscovery(
         return DiscoveryResult(
             verified = verified,
             tcpCandidates = tcp.candidates.size,
+            tcpTested = tcp.testedTcpCount,
+            tcpSkippedByLimit = tcp.skippedByLimit,
             rejectedByTcp = tcp.rejectedCount,
             rejectedByXray = candidates.size - verified.size,
             sourceStats = tcp.sources
