@@ -47,7 +47,7 @@ class XrayVpnService : VpnService() {
                 .addRoute("0.0.0.0", 0)
                 .addRoute("::", 0)
             if (Build.VERSION.SDK_INT >= 33) {
-                builder.excludeRoute(IpPrefix("$endpointIp/32"))
+                builder.excludeRoute(IpPrefix(InetAddress.getByName(endpointIp), 32))
             } else {
                 error("Для безопасного исключения VPN-сервера нужен Android 13 или новее")
             }
