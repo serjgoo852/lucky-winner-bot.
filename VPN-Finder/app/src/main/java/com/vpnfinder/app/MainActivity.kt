@@ -101,25 +101,29 @@ class MainActivity : Activity() {
             setPadding(0, 0, 0, 0)
             setBackgroundColor(0xFF06162B.toInt())
         }
-        val scroll = ScrollView(this).apply { isFillViewport = true }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            setPadding(0, 0, 0, dp(12))
+        }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(18, 18, 18, 28)
+            setPadding(dp(18), dp(18), dp(18), dp(28))
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(2, 4, 2, 18)
+            setPadding(dp(2), dp(4), dp(2), dp(18))
         }
         val brandMark = ImageView(this).apply {
             setImageResource(R.drawable.sergex_brand)
             scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = "SERGEX shield and globe"
         }
-        header.addView(brandMark, LinearLayout.LayoutParams(112, 112))
+        header.addView(brandMark, LinearLayout.LayoutParams(dp(112), dp(112)))
         val brandCopy = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(12, 0, 0, 0)
+            setPadding(dp(12), 0, 0, 0)
         }
         val title = TextView(this).apply {
             text = "SERGEX"
@@ -149,7 +153,7 @@ class MainActivity : Activity() {
 
         val statusPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(16, 15, 16, 14)
+            setPadding(dp(16), dp(15), dp(16), dp(14))
             background = roundedPanel(0xFF102B4A.toInt(), 0xFF1E78B7.toInt())
         }
         status = TextView(this).apply {
@@ -158,7 +162,7 @@ class MainActivity : Activity() {
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setTextColor(0xFFEAF6FF.toInt())
-            setPadding(4, 2, 4, 8)
+            setPadding(dp(4), dp(2), dp(4), dp(8))
         }
         metrics = TextView(this).apply {
             text = "Время: 00:00    ↓ 0 КБ/с    ↑ 0 КБ/с"
@@ -186,9 +190,12 @@ class MainActivity : Activity() {
                 if (connected) disconnectVpn() else selected?.let(::requestConnection)
             }
         }
-        content.addView(connectButton, LinearLayout.LayoutParams(-1, 62).apply {
-            topMargin = 14
-            bottomMargin = 10
+        connectButton.minHeight = dp(60)
+        connectButton.minimumHeight = dp(60)
+        connectButton.setPadding(dp(12), dp(8), dp(12), dp(8))
+        content.addView(connectButton, LinearLayout.LayoutParams(-1, dp(64)).apply {
+            topMargin = dp(14)
+            bottomMargin = dp(4)
         })
 
         autoButton = Button(this).apply {
@@ -197,24 +204,36 @@ class MainActivity : Activity() {
             setOnClickListener { connectRandomTopFive() }
         }
         switchButton = Button(this).apply {
-            text = "Быстро переключить сервер"
-            isEnabled = false
-            setOnClickListener { connectNextServer() }
+            text = "Настройки / исключения приложений"
+            isEnabled = true
+            setOnClickListener { showSplitTunnelingPicker() }
         }
         refreshButton = Button(this).apply {
-            text = "Обновить список серверов"
+            text = "Обновить список"
             setOnClickListener { refreshServers() }
         }
-        listOf(autoButton, switchButton, refreshButton).forEachIndexed { index, button ->
+        val actionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        listOf(refreshButton, autoButton, switchButton).forEachIndexed { index, button ->
             button.isAllCaps = false
-            button.textSize = 14f
+            button.textSize = 11f
             button.typeface = Typeface.DEFAULT_BOLD
-            button.setTextColor(0xFFDCEEFF.toInt())
-            button.background = roundedPanel(0xFF102B49.toInt(), 0xFF24547D.toInt())
-            content.addView(button, LinearLayout.LayoutParams(-1, 50).apply {
-                bottomMargin = if (index == 2) 12 else 7
+            button.gravity = Gravity.CENTER
+            button.minHeight = dp(56)
+            button.minimumHeight = dp(56)
+            button.setPadding(dp(5), dp(6), dp(5), dp(6))
+            button.setTextColor(0xFFFFFFFF.toInt())
+            button.background = roundedPanel(0xFF12436A.toInt(), 0xFF36B8E8.toInt())
+            actionRow.addView(button, LinearLayout.LayoutParams(0, dp(68), 1f).apply {
+                marginEnd = if (index == 2) 0 else dp(7)
             })
         }
+        content.addView(actionRow, LinearLayout.LayoutParams(-1, dp(72)).apply {
+            topMargin = dp(10)
+            bottomMargin = dp(10)
+        })
 
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
@@ -223,7 +242,10 @@ class MainActivity : Activity() {
             progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0xFF173B5D.toInt())
             visibility = View.GONE
         }
-        content.addView(progress, matchWrap())
+        content.addView(progress, LinearLayout.LayoutParams(-1, dp(6)).apply {
+            topMargin = dp(4)
+            bottomMargin = dp(8)
+        })
 
         val serverHeading = TextView(this).apply {
             text = "ПРОВЕРЕННЫЕ СЕРВЕРЫ"
@@ -231,37 +253,21 @@ class MainActivity : Activity() {
             letterSpacing = 0.12f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(0xFF55D8FF.toInt())
-            setPadding(3, 14, 3, 8)
+            setPadding(dp(3), dp(14), dp(3), dp(8))
         }
         content.addView(serverHeading, matchWrap())
         countryFilter = Spinner(this).apply {
             background = roundedPanel(0xFF102B49.toInt(), 0xFF24547D.toInt())
             setPadding(10, 4, 10, 4)
         }
-        content.addView(countryFilter, LinearLayout.LayoutParams(-1, 48).apply { bottomMargin = 9 })
+        countryFilter.minimumHeight = dp(56)
+        countryFilter.setPadding(dp(12), dp(8), dp(12), dp(8))
+        content.addView(countryFilter, LinearLayout.LayoutParams(-1, dp(58)).apply {
+            topMargin = dp(3)
+            bottomMargin = dp(12)
+        })
         serversBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(serversBox, matchWrap())
-
-        val splitButton = Button(this).apply {
-            text = "Раздельное туннелирование"
-            isAllCaps = false
-            textSize = 14f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(0xFFE7F4FF.toInt())
-            background = roundedPanel(0xFF102B49.toInt(), 0xFF2878A8.toInt())
-            setOnClickListener { showSplitTunnelingPicker() }
-        }
-        content.addView(splitButton, LinearLayout.LayoutParams(-1, 52).apply {
-            topMargin = 12
-            bottomMargin = 6
-        })
-        val splitInfo = TextView(this).apply {
-            text = "Выбранные приложения будут работать напрямую, вне VPN."
-            textSize = 11f
-            setTextColor(0xFF8DAAC8.toInt())
-            setPadding(5, 0, 5, 12)
-        }
-        content.addView(splitInfo, matchWrap())
 
         val note = TextView(this).apply {
             text = "Показываются узлы, прошедшие TCP-проверку и два теста через Xray. Бесплатные серверы могут отключаться без предупреждения. Hysteria2 не поддерживается ядром Xray."
@@ -276,6 +282,14 @@ class MainActivity : Activity() {
         page.addView(scroll, LinearLayout.LayoutParams(-1, -1))
         setContentView(page)
         updateActionButtons()
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
+
+    private fun displayCountry(node: ServerNode): String {
+        val code = node.countryCode?.uppercase(Locale.ROOT)?.let { if (it == "UK") "GB" else it }
+        val localized = code?.let { Locale("", it).getDisplayCountry(Locale("ru")) }
+        return localized?.takeIf { it.isNotBlank() } ?: node.countryName?.takeIf { it.isNotBlank() } ?: "Неизвестно"
     }
 
     private fun roundedPanel(fill: Int, stroke: Int = 0): GradientDrawable =
@@ -323,11 +337,12 @@ class MainActivity : Activity() {
     }
 
     private fun renderServerList() {
-        val countries = verifiedServers.map { it.node.countryName ?: it.node.countryCode ?: "Неизвестно" }
+        val countries = verifiedServers.map { displayCountry(it.node) }
             .distinct().sorted()
         filterCountries = listOf("Все страны") + countries
         val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, filterCountries).apply {
             setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
         }
         countryFilter.adapter = adapter
         countryFilter.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
@@ -343,14 +358,14 @@ class MainActivity : Activity() {
         serversBox.removeAllViews()
         val chosenCountry = countryFilter.selectedItem?.toString() ?: "Все страны"
         val filtered = if (chosenCountry == "Все страны") verifiedServers else
-            verifiedServers.filter { (it.node.countryName ?: it.node.countryCode ?: "Неизвестно") == chosenCountry }
+            verifiedServers.filter { displayCountry(it.node) == chosenCountry }
 
         filtered.sortedBy { it.realDelayMs }.forEach(::addServerRow)
     }
 
     private fun addServerRow(server: VerifiedServer) {
         val node = server.node
-        val country = node.countryName ?: node.countryCode ?: "Страна неизвестна"
+        val country = displayCountry(node)
         val signalColor = when {
             server.realDelayMs <= 150L -> 0xFF22D58B.toInt()
             server.realDelayMs <= 400L -> 0xFFFFC857.toInt()
@@ -359,7 +374,7 @@ class MainActivity : Activity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(13, 12, 13, 12)
+            setPadding(dp(13), dp(12), dp(13), dp(12))
             background = roundedPanel(
                 if (selected?.id == node.id) 0xFF173F67.toInt() else 0xFF0D2540.toInt(),
                 if (selected?.id == node.id) 0xFF22C8F5.toInt() else 0xFF1D4567.toInt()
@@ -369,7 +384,7 @@ class MainActivity : Activity() {
             text = "●"
             textSize = 21f
             setTextColor(signalColor)
-            setPadding(0, 0, 12, 0)
+            setPadding(0, 0, dp(12), 0)
         }
         val details = TextView(this).apply {
             text = "${node.flag}  $country\n${node.protocol.name}  ·  ${server.realDelayMs} ms\nTCP ${node.tcpPingMs} ms  ·  стабильность ${server.stabilityPercent}%"
@@ -386,7 +401,7 @@ class MainActivity : Activity() {
             renderFilteredRows()
             updateActionButtons()
         }
-        serversBox.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 8 })
+        serversBox.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
     }
 
     private fun connectRandomTopFive() {
@@ -490,7 +505,7 @@ class MainActivity : Activity() {
         autoButton.isEnabled = hasServers && !connected
         switchButton.isEnabled = hasServers
         connectButton.isEnabled = connected || selected != null
-        connectButton.text = if (connected) "Отключить VPN" else "Подключить"
+        connectButton.text = if (connected) "ОТКЛЮЧИТЬ VPN" else "ПОДКЛЮЧИТЬ"
     }
 
     private fun requestNotificationPermission() {
