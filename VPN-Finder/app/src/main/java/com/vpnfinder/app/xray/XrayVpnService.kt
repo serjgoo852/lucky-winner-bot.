@@ -13,7 +13,6 @@ import go.Seq
 import libv2ray.CoreCallbackHandler
 import libv2ray.CoreController
 import libv2ray.Libv2ray
-import java.net.InetAddress
 
 class XrayVpnService : VpnService() {
     private var tun: ParcelFileDescriptor? = null
@@ -35,6 +34,8 @@ class XrayVpnService : VpnService() {
     private fun startTunnel(config: String, endpointIp: String) {
         try {
             stopCoreOnly()
+            runCatching { tun?.close() }
+            tun = null
             val builder = Builder()
                 .setSession("VPN Finder")
                 .setMtu(1500)
@@ -136,6 +137,11 @@ class XrayVpnService : VpnService() {
             .setContentText(text)
             .setOngoing(true)
             .build()
+    }
+
+    override fun onRevoke() {
+        stopTunnel()
+        super.onRevoke()
     }
 
     override fun onDestroy() {
