@@ -9,10 +9,10 @@ android {
 
     defaultConfig {
         applicationId = "com.vpnfinder.app"
-        minSdk = 26
+        minSdk = 33
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
     }
 
     compileOptions {
@@ -26,14 +26,10 @@ android {
 }
 
 dependencies {
-    // Existing WireGuard engine is retained until Xray is fully integrated and verified.
-    implementation("com.wireguard.android:tunnel:1.0.20260102")
+    // Xray core is built reproducibly from the pinned LGPL-3.0 AndroidLibXrayLite source in CI.
+    implementation(files("libs/libv2ray.aar"))
 
-    // Parallel HTTP subscription loading and bounded concurrent TCP probes.
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
-
-    // Xray AAR is intentionally not wired until a pinned, reproducible AAR build is in CI.
-    // implementation(files("libs/libv2ray.aar"))
-
+    implementation("androidx.core:core:1.15.0")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }
