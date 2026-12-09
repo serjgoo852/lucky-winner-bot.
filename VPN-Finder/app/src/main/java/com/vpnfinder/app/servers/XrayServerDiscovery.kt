@@ -111,6 +111,7 @@ class XrayServerDiscovery(
             node.protocol == ProxyProtocol.TROJAN -> 1
             node.protocol == ProxyProtocol.VLESS -> 2
             node.protocol == ProxyProtocol.VMESS -> 3
+            else -> 4
         }
     }
 }
