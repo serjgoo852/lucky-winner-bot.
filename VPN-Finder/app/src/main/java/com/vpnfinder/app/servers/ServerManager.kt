@@ -103,7 +103,7 @@ class ServerManager(
 
         // Sample each source evenly: one very large feed must not starve other protocols.
         val sourceGroups = unique.groupBy { it.sourceId }.values
-            .map { group -> group.take(maxCandidatesPerSource) }
+            .map { group -> sampleEvenly(group, maxCandidatesPerSource) }
         val toCheck = mutableListOf<ServerNode>()
         var offset = 0
         while (toCheck.size < maxTotalTcpCandidates && sourceGroups.any { offset < it.size }) {
@@ -133,6 +133,13 @@ class ServerManager(
             testedTcpCount = toCheck.size,
             skippedByLimit = unique.size - toCheck.size
         )
+    }
+
+    private fun sampleEvenly(nodes: List<ServerNode>, limit: Int): List<ServerNode> {
+        if (nodes.size <= limit) return nodes
+        return (0 until limit).map { index ->
+            nodes[(index.toLong() * nodes.size / limit).toInt()]
+        }
     }
 
     private fun download(url: String): String {
