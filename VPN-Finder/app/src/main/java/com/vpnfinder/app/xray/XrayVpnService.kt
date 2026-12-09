@@ -14,6 +14,7 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import java.net.InetAddress
+import java.util.concurrent.Executors
 import androidx.core.app.NotificationCompat
 import go.Seq
 import libv2ray.CoreCallbackHandler
@@ -26,6 +27,7 @@ class XrayVpnService : VpnService() {
     @Volatile private var activeConfig: String? = null
     @Volatile private var activeCountry: String = "VPN"
     private val handler = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor()
     private var startedAt = 0L
     private var lastRx = TrafficStats.UNSUPPORTED
     private var lastTx = TrafficStats.UNSUPPORTED
@@ -33,14 +35,14 @@ class XrayVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_DISCONNECT -> stopTunnel()
+            ACTION_DISCONNECT -> worker.execute { stopTunnel() }
             ACTION_CONNECT -> {
                 val config = intent.getStringExtra(EXTRA_CONFIG) ?: return START_NOT_STICKY
                 val endpoint = intent.getStringExtra(EXTRA_ENDPOINT_IP) ?: return START_NOT_STICKY
                 activeCountry = intent.getStringExtra(EXTRA_COUNTRY) ?: "VPN"
                 val bypassApps = intent.getStringArrayListExtra(EXTRA_BYPASS_APPS).orEmpty()
                 startForeground(NOTIFICATION_ID, notification("Подключение · $activeCountry", includeDisconnect = false))
-                Thread { startTunnel(config, endpoint, bypassApps) }.start()
+                worker.execute { startTunnel(config, endpoint, bypassApps) }
             }
         }
         return START_NOT_STICKY
@@ -231,6 +233,7 @@ class XrayVpnService : VpnService() {
         stopCoreOnly()
         runCatching { tun?.close() }
         tun = null
+        worker.shutdownNow()
         super.onDestroy()
     }
 
