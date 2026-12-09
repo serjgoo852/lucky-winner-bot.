@@ -259,10 +259,10 @@ class ServerManager(
         }
 
     private fun countryFromTag(tag: String): String? {
-        val points = tag.codePoints().toArray()
-        for (index in 0 until points.size - 1) {
-            val first = points[index]
-            val second = points[index + 1]
+        val codePoints = tag.codePoints().toArray()
+        for (index in 0 until codePoints.size - 1) {
+            val first = codePoints[index]
+            val second = codePoints[index + 1]
             if (first in 0x1F1E6..0x1F1FF && second in 0x1F1E6..0x1F1FF) {
                 val code = buildString {
                     append((first - 0x1F1E6 + 'A'.code).toChar())
@@ -274,7 +274,7 @@ class ServerManager(
         val upper = tag.uppercase(Locale.ROOT)
         COUNTRY_NAMES.keys.sortedByDescending(String::length).firstOrNull { code ->
             Regex("(^|[^A-Z])$code([^A-Z]|$)").containsMatchIn(upper)
-        }?.let { return it }
+        }?.let { return if (it == "UK") "GB" else it }
 
         val names = mapOf(
             "FRANCE" to "FR", "GERMANY" to "DE", "DEUTSCHLAND" to "DE",
