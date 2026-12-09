@@ -200,7 +200,7 @@ class XrayVpnService : VpnService() {
             .setSmallIcon(android.R.drawable.stat_sys_warning)
             .setContentTitle("VPN Finder")
             .setContentText(text)
-            .setOngoing(includeDisconnect)
+            .setOngoing(true)
             .setOnlyAlertOnce(true)
         if (includeDisconnect) {
             val stopIntent = Intent(this, XrayVpnService::class.java).setAction(ACTION_DISCONNECT)
