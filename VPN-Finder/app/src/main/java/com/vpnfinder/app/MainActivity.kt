@@ -363,7 +363,7 @@ class MainActivity : Activity() {
             return
         }
         val selectedPackages = bypassPackages
-        val labels = apps.map { it.second }.toTypedArray()
+        val labels: Array<CharSequence> = apps.map { it.second as CharSequence }.toTypedArray()
         val checked = BooleanArray(apps.size) { apps[it].first in selectedPackages }
         AlertDialog.Builder(this)
             .setTitle("Работать напрямую без VPN")
