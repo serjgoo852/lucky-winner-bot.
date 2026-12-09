@@ -38,7 +38,6 @@ object XrayConfigBuilder {
                     outbound.getJSONArray("servers").getJSONObject(0).put("address", endpointIp)
             }
         }
-        val stream = link.second
         val outbounds = JSONArray().put(
             JSONObject()
                 .put("tag", "proxy")
