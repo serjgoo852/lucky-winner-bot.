@@ -8,6 +8,7 @@ import android.net.IpPrefix
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import java.net.InetAddress
 import androidx.core.app.NotificationCompat
 import go.Seq
 import libv2ray.CoreCallbackHandler
@@ -41,8 +42,8 @@ class XrayVpnService : VpnService() {
                 .setMtu(1500)
                 .addAddress("10.77.0.2", 30)
                 .addAddress("fd00:77::2", 126)
-                .addDnsServer("1.1.1.1")
-                .addDnsServer("2606:4700:4700::1111")
+                .addDnsServer(InetAddress.getByName("1.1.1.1"))
+                .addDnsServer(InetAddress.getByName("2606:4700:4700::1111"))
                 .addRoute("0.0.0.0", 0)
                 .addRoute("::", 0)
             if (Build.VERSION.SDK_INT >= 33) {
