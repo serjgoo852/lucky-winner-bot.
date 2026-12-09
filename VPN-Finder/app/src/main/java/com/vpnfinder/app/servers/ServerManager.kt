@@ -48,7 +48,9 @@ data class SourceLoadResult(
 data class RefreshResult(
     val candidates: List<ServerNode>,
     val sources: List<SourceLoadResult>,
-    val rejectedCount: Int
+    val rejectedCount: Int,
+    val testedTcpCount: Int,
+    val skippedByLimit: Int
 )
 
 data class GeoCountry(val countryCode: String, val countryName: String? = null)
@@ -65,6 +67,8 @@ fun interface GeoIpResolver {
 class ServerManager(
     private val sources: List<SubscriptionSource> = ServerSources.subscriptions,
     private val maxConcurrentChecks: Int = 24,
+    private val maxCandidatesPerSource: Int = 150,
+    private val maxTotalTcpCandidates: Int = 600,
     private val connectTimeoutMs: Int = 1_800,
     private val geoIpResolver: GeoIpResolver = IpWhoGeoIpResolver()
 ) {
@@ -97,13 +101,27 @@ class ServerManager(
             "${it.protocol}|${it.host.lowercase(Locale.ROOT)}|${it.port}|${it.rawUri}"
         }
 
+        // Sample each source evenly: one very large feed must not starve other protocols.
+        val sourceGroups = unique.groupBy { it.sourceId }.values
+            .map { group -> group.take(maxCandidatesPerSource) }
+        val toCheck = mutableListOf<ServerNode>()
+        var offset = 0
+        while (toCheck.size < maxTotalTcpCandidates && sourceGroups.any { offset < it.size }) {
+            for (group in sourceGroups) {
+                if (offset < group.size && toCheck.size < maxTotalTcpCandidates) {
+                    toCheck += group[offset]
+                }
+            }
+            offset++
+        }
+
         val semaphore = Semaphore(maxConcurrentChecks)
-        val checked = unique.map { node ->
+        val checked = toCheck.map { node ->
             async(Dispatchers.IO) {
                 semaphore.withPermit {
-                    val withCountry = resolveCountry(node)
-                    val ping = tcpConnectTime(withCountry.host, withCountry.port)
-                    if (ping == null) null else withCountry.copy(tcpPingMs = ping)
+                    // Resolve GeoIP only for reachable endpoints to avoid thousands of lookups.
+                    val ping = tcpConnectTime(node.host, node.port)
+                    if (ping == null) null else resolveCountry(node).copy(tcpPingMs = ping)
                 }
             }
         }.awaitAll().filterNotNull().sortedBy { it.tcpPingMs }
@@ -111,7 +129,9 @@ class ServerManager(
         RefreshResult(
             candidates = checked,
             sources = stats,
-            rejectedCount = unique.size - checked.size
+            rejectedCount = toCheck.size - checked.size,
+            testedTcpCount = toCheck.size,
+            skippedByLimit = unique.size - toCheck.size
         )
     }
 
@@ -148,7 +168,11 @@ class ServerManager(
     private fun decodeSubscription(text: String): String {
         val trimmed = text.trim()
         if (containsSupportedUri(trimmed)) return trimmed
-        val compact = trimmed.filterNot(Char::isWhitespace)
+        // Some subscription files add comment/header lines before a Base64 payload.
+        val compact = trimmed.lineSequence()
+            .filterNot { it.trimStart().startsWith("#") }
+            .joinToString("")
+            .filterNot(Char::isWhitespace)
         if (compact.isEmpty()) return ""
         val decoded = runCatching { Base64.decode(compact, Base64.DEFAULT) }
             .recoverCatching { Base64.decode(compact, Base64.URL_SAFE or Base64.NO_WRAP) }
@@ -159,9 +183,7 @@ class ServerManager(
     }
 
     private fun containsSupportedUri(text: String): Boolean =
-        text.contains("vless://", true) ||
-            text.contains("vmess://", true) ||
-            text.contains("trojan://", true)
+        Regex("(?im)^\\s*(vless|vmess|trojan)://").containsMatchIn(text)
 
     private fun parseConfigLine(input: String, sourceId: String): ServerNode? {
         val line = input.trim()
