@@ -29,8 +29,8 @@ class XrayVpnService : VpnService() {
     private val handler = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private var startedAt = 0L
-    private var lastRx = TrafficStats.UNSUPPORTED
-    private var lastTx = TrafficStats.UNSUPPORTED
+    private var lastRx = TrafficStats.UNSUPPORTED.toLong()
+    private var lastTx = TrafficStats.UNSUPPORTED.toLong()
     private var monitorRunning = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
