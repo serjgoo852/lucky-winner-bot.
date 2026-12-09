@@ -14,6 +14,7 @@
     </queries>
 
     <application
+        android:name=".VpnFinderApplication"
         android:allowBackup="false"
         android:label="VPN Finder"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
