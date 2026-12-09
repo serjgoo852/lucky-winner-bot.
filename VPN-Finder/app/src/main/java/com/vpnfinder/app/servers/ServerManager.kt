@@ -226,7 +226,7 @@ class ServerManager(
         if (node.countryCode != null) return node
         val ip = withContext(Dispatchers.IO) {
             runCatching {
-                InetAddress.getAllByName(node.host).firstOrNull(::isPublicAddress)?.hostAddress
+                InetAddress.getAllByName(node.host).firstOrNull { it is Inet4Address && isPublicAddress(it) }?.hostAddress
             }.getOrNull()
         } ?: return node
 
@@ -247,7 +247,8 @@ class ServerManager(
             runCatching {
                 withTimeout(connectTimeoutMs.toLong() + 700L) {
                     val address = InetAddress.getAllByName(host)
-                        .firstOrNull(::isPublicAddress) ?: error("Нет публичного IP")
+                        .firstOrNull { it is Inet4Address && isPublicAddress(it) }
+                        ?: error("Нет публичного IPv4-адреса")
                     val started = System.nanoTime()
                     Socket().use { socket ->
                         socket.tcpNoDelay = true
