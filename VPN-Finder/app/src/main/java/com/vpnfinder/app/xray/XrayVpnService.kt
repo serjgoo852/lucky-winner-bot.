@@ -60,7 +60,8 @@ class XrayVpnService : VpnService() {
             }
             core = Libv2ray.newCoreController(callback)
             core!!.startLoop(config, tun!!.fd)
-            sendState("VPN подключён")
+            verifyAndroidTunnel()
+            sendState("VPN подключён — интернет проходит через Xray")
             updateNotification("VPN подключён")
         } catch (e: Exception) {
             stopCoreOnly()
@@ -70,6 +71,35 @@ class XrayVpnService : VpnService() {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
+    }
+
+    /**
+     * Checks traffic from the Android app process after TUN is established.
+     * This is separate from the pre-connect Xray outbound probe.
+     */
+    private fun verifyAndroidTunnel() {
+        var lastError: Exception? = null
+        repeat(3) { attempt ->
+            try {
+                val connection = java.net.URL("https://www.gstatic.com/generate_204")
+                    .openConnection() as java.net.HttpURLConnection
+                connection.connectTimeout = 7_000
+                connection.readTimeout = 7_000
+                connection.instanceFollowRedirects = false
+                try {
+                    check(connection.responseCode == 204) {
+                        "Проверка интернета через VPN вернула HTTP ${connection.responseCode}"
+                    }
+                } finally {
+                    connection.disconnect()
+                }
+                return
+            } catch (e: Exception) {
+                lastError = e
+                if (attempt < 2) Thread.sleep(1_000)
+            }
+        }
+        throw IllegalStateException("Xray запущен, но Android-трафик через TUN не прошёл проверку", lastError)
     }
 
     private fun stopTunnel() {
